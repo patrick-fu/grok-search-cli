@@ -10,7 +10,10 @@
 ## Authentication
 
 - Reuse the official Grok Build credential store as read-only input.
-- Never refresh, rewrite, migrate, copy, or expose OAuth credentials in V1.
+- For local expiry on the default store, only the installed Grok Build CLI
+  may silently renew the login. Revalidate the store afterward.
+- Never handle refresh tokens directly or rewrite, copy, or expose credentials.
+  An explicit `--auth-file` disables automatic renewal.
 - Pin OAuth-authenticated requests to trusted xAI origins.
 - Distinguish missing, expired, unreadable, rejected, permission, and rate-limit
   failures only when supported by local or protocol evidence. Never claim
@@ -21,8 +24,7 @@
 - stdout is reserved for the command result; diagnostics go to stderr.
 - Agent-facing commands return versioned, stable JSON by default.
 - Prefer stdin for arbitrary search queries to avoid shell-escaping hazards.
-- Keep commands non-interactive. Authentication remediation is message-only;
-  the search CLI never invokes a login flow.
+- Keep commands non-interactive. Never invoke `grok login` from a search.
 - Bound timeouts, retries, output size, and upstream search work.
 
 ## Engineering

@@ -38,7 +38,7 @@ type Runtime struct {
 	Version         string
 	StdinIsTerminal bool
 	Now             func() time.Time
-	LoadCredential  func(path string, now time.Time) (auth.Credential, *search.Error)
+	LoadCredential  func(ctx context.Context, path string, now func() time.Time, automatic bool) (auth.Credential, *search.Error)
 	Search          func(ctx context.Context, request search.Request, credential auth.Credential) (search.Response, *search.Error)
 	Update          func(ctx context.Context, version string) (updatecli.Result, error)
 }
@@ -71,7 +71,7 @@ func DefaultRuntime() Runtime {
 	return Runtime{
 		Version:        "dev",
 		Now:            time.Now,
-		LoadCredential: loader.Load,
+		LoadCredential: loader.LoadForSearch,
 	}
 }
 
@@ -128,7 +128,8 @@ func Run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer, run
 	}
 	emitDiagnostic(stderr, options.verbose, "parse", started, "ok")
 
-	if options.authPath == "" {
+	defaultStore := options.authPath == ""
+	if defaultStore {
 		var ok bool
 		options.authPath, ok = defaultAuthPath()
 		if !ok {
@@ -140,7 +141,9 @@ func Run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer, run
 		emitDiagnostic(stderr, options.verbose, "auth", started, string(search.ErrorInternal))
 		return writeSearchError(stdout, search.NewError(search.ErrorInternal))
 	}
-	credential, loadErr := runtime.LoadCredential(options.authPath, runtime.Now())
+	ctx, cancel := context.WithTimeout(context.Background(), options.timeout)
+	defer cancel()
+	credential, loadErr := runtime.LoadCredential(ctx, options.authPath, runtime.Now, defaultStore)
 	if loadErr != nil {
 		emitSearchErrorDiagnostic(stderr, options.verbose, "auth", started, loadErr)
 		return writeSearchError(stdout, loadErr)
@@ -154,8 +157,6 @@ func Run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer, run
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), options.timeout)
-	defer cancel()
 	request := search.Request{
 		Type:            searchType,
 		Query:           query,
@@ -631,4 +632,5 @@ Usage:
   grok-search update
 
 Default model: first Responses search model from the provider catalog
+Grok Build can renew an expired ~/.grok login. Use --auth-file for read-only access.
 `

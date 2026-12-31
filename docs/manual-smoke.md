@@ -30,7 +30,8 @@ release binary from `install.sh` or `grok-search update` is also valid.
 ## Run the smoke explicitly
 
 First use the official Grok Build CLI yourself if a login is needed. This
-project never starts, refreshes, or changes that login. An agent must ask for
+script always passes `--auth-file` to keep the check read-only. Normal searches
+without that flag can ask Grok Build to renew an expired login. An agent needs
 explicit permission before it runs `grok login` or this script.
 
 The script sends one benign Web request and one benign X request. It redirects

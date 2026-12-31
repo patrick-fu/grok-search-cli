@@ -183,6 +183,67 @@ func TestAuthFileSelectionUsesGrokHomeAndInvocationOverride(t *testing.T) {
 	}
 }
 
+func TestExpiredLoginRenewsOnceAcrossConcurrentSearches(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".grok")
+	t.Setenv("HOME", home)
+	t.Setenv("GROK_HOME", "")
+	t.Setenv("XAI_API_KEY", "TEST_ONLY")
+	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	expired := validStore(t, "oidc", now.Add(-time.Hour), now.Add(-time.Minute).Format(time.RFC3339))
+	path := writeStore(t, dir, "auth.json", expired, 0o600)
+	writeStore(t, dir, "renewed", validStore(t, "oidc", now, now.Add(time.Hour).Format(time.RFC3339)), 0o600)
+	helper := `#!/bin/sh
+set -eu
+test "$#" = 1 && test "$1" = models || exit 1
+test -z "${XAI_API_KEY:-}" || exit 1
+echo private-diagnostic >&2
+echo private-output
+echo called >> "$GROK_HOME/calls"
+mv "$GROK_HOME/renewed" "$GROK_HOME/auth.json"
+`
+	if err := os.Mkdir(filepath.Join(dir, "downloads"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeStore(t, filepath.Join(dir, "downloads"), "grok-test", []byte(helper), 0o700)
+	if err := os.Symlink("../downloads/grok-test", filepath.Join(dir, "bin", "grok")); err != nil {
+		t.Fatal(err)
+	}
+
+	runtime := cli.DefaultRuntime()
+	runtime.Search = func(_ context.Context, r search.Request, _ auth.Credential) (search.Response, *search.Error) {
+		return search.Response{Type: r.Type}, nil
+	}
+	code, out, _ := run(runtime, []string{"web", "--auth-file", path}, "query")
+	if code != 3 {
+		t.Fatal("explicit auth file started renewal")
+	}
+	assertErrorCode(t, out, search.ErrorAuthExpired)
+
+	start := make(chan struct{})
+	results := make(chan bool, 2)
+	for _, mode := range []string{"web", "x"} {
+		go func() {
+			<-start
+			code, out, diag := run(runtime, []string{mode}, "query")
+			results <- code == 0 && json.Valid([]byte(out)) && diag == ""
+		}()
+	}
+	close(start)
+	for range 2 {
+		if !<-results {
+			t.Error("search failed or exposed subprocess output")
+		}
+	}
+	calls, err := os.ReadFile(filepath.Join(dir, "calls"))
+	if err != nil || string(calls) != "called\n" {
+		t.Fatal("expected one renewal")
+	}
+}
+
 func TestCommonScalarFlagValidationPrecedesCredentials(t *testing.T) {
 	t.Parallel()
 
@@ -1115,9 +1176,11 @@ func TestSearchErrorExitContractIsOfflineAndDoesNotLeak(t *testing.T) {
 
 func testRuntime(loader func(string, time.Time) (auth.Credential, *search.Error)) cli.Runtime {
 	return cli.Runtime{
-		Version:        "test",
-		Now:            func() time.Time { return fixedNow },
-		LoadCredential: loader,
+		Version: "test",
+		Now:     func() time.Time { return fixedNow },
+		LoadCredential: func(_ context.Context, path string, now func() time.Time, _ bool) (auth.Credential, *search.Error) {
+			return loader(path, now())
+		},
 	}
 }
 

@@ -83,7 +83,7 @@ its human-readable status was reported.
 
 ## Boundary
 
-Unofficial and not endorsed by xAI; the user accepts the risk. The CLI reuses a
-Grok Build credential store read-only and never refreshes or exposes it. Search
-only — no chat, proxy, MCP, or media generation. Do not operate it as a shared
-service.
+Unofficial and not endorsed by xAI. The user accepts the risk. For an expired
+default login, the CLI can ask Grok Build to renew it silently before searching.
+An explicit `--auth-file` disables renewal. Never copy or print credentials.
+Search only. Do not operate it as a shared service.

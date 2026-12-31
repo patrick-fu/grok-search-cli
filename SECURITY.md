@@ -15,14 +15,17 @@ status).
 
 ## Credential-handling boundary
 
-The first version of this project must treat the Grok Build credential store as
-read-only. It must never:
+Grok Search opens the credential store read-only. On local expiry it may
+start the installed Grok Build CLI for silent renewal and then repeat its
+secure file checks. An explicit `--auth-file` disables that step.
 
-- print or return credentials;
-- copy credentials into another store;
-- refresh or rotate credentials;
-- send OAuth credentials to a configurable or non-xAI origin;
-- include credentials in logs, errors, diagnostics, or test fixtures.
+The following operations are prohibited.
+
+- Printing or returning credentials.
+- Copying credentials into another store.
+- Handling refresh tokens, writing credentials, or starting interactive login.
+- Sending OAuth credentials to a configurable or non-xAI origin.
+- Including credentials in logs, errors, diagnostics, or test fixtures.
 
 Authentication failures should return a typed error that directs the user to
 the official `grok login` flow.

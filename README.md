@@ -62,23 +62,30 @@ Users authenticate with the official Grok Build CLI:
 grok login
 ```
 
-The search CLI treats Grok Build's credential store
-(`${GROK_HOME:-$HOME/.grok}/auth.json`) as **read-only** input. It never logs in,
-refreshes, rotates, copies, or rewrites credentials, and it never starts a login
-flow itself.
+After the first login, run `grok-search web` or `grok-search x` directly.
+The CLI reads `${GROK_HOME:-$HOME/.grok}/auth.json`. For the standard
+`~/.grok` profile, when the login is expired or within five minutes of expiry,
+it runs `$HOME/.grok/bin/grok models` once if available. Grok Build renews the
+login silently. Search then reopens the store and checks the credential again.
+Renewal shares the search deadline and takes
+at most 20 seconds. Concurrent searches share a successful renewal.
 
-Missing, unreadable, insecure, malformed, locally expired, or provider-rejected
-credentials produce typed errors (exit `3`). The error message directs the user
-to run `grok login`. An **agent must request explicit permission before running
-`grok login`** on a user's behalf; the search CLI only tells the user to do so.
+The helper receives no query. Grok Build owns all credential updates.
+Search never runs `grok login` or opens an interactive login flow. If the
+login can no longer be renewed, sign in again with `grok login`. An agent
+needs explicit permission to run that command.
+
+Explicit `--auth-file` paths and separate `GROK_HOME` profiles stay read-only.
+Search never switches profiles to find a working login. Missing, invalid,
+unreadable or insecure files fail before renewal. A rejected search
+request is never replayed to renew credentials.
 
 ## Provider compatibility
 
 Before each search, the CLI reads the public Grok Build stable-version pointer
 at `https://x.ai/cli/stable`. It uses that value in the compatibility header,
 while retaining its own `grok-search-cli` identifier and User-Agent version.
-It does not check the installed Grok Build version, run Grok Build, or impose a local
-minimum version. A provider `426` remains `client_incompatible`.
+Compatibility checks use only the public version pointer. A provider `426` remains `client_incompatible`.
 
 Metadata reads are bounded by the search's total timeout and take at most 15
 seconds each. No credential is sent to the public version endpoint. A failed
@@ -92,7 +99,7 @@ derived from that session. These IDs remain unchanged for a permitted retry
 and are never reused for a later search. An existing `$GROK_HOME/agent_id`
 (default `~/.grok/agent_id`) is read without modification when it contains a
 usable UUID; a missing or invalid cache simply omits that optional header.
-The CLI never executes Grok Build or creates its machine identity cache.
+Only silent renewal can start Grok Build.
 
 The search profile keeps one required search tool and bounded output. It does
 not send the coding agent's filesystem tools, telemetry uploads, compaction
@@ -149,7 +156,7 @@ invocation performs exactly one search and emits exactly one JSON object.
 
 | Option | Contract |
 | --- | --- |
-| `--auth-file <path>` | Read credentials from this path instead of `${GROK_HOME:-$HOME/.grok}/auth.json`; the same read-only checks apply. |
+| `--auth-file <path>` | Read credentials from this path instead of `${GROK_HOME:-$HOME/.grok}/auth.json`. This disables silent renewal, even for the default file. |
 | `--timeout <duration>` | Total deadline; default `90s`, valid from `1s` through `180s`. |
 | `--max-output-tokens <n>` | Provider output bound; default `1024`, valid from `128` through `4096`. |
 | `--verbose` | Write sanitized, non-contractual diagnostics to stderr only. |
